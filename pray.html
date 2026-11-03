@@ -179,6 +179,10 @@ const TEMPLATE = `<!DOCTYPE html>
         .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
         .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+        
+        /* 엑셀 표 스타일 커스텀 */
+        .table-sticky-col { position: sticky; left: 0; background-color: #f9fafb; z-index: 10; border-right: 1px solid #e5e7eb; }
+        .table-sticky-col-white { position: sticky; left: 0; background-color: white; z-index: 10; border-right: 1px solid #e5e7eb; }
     </style>
 </head>
 <body>
@@ -235,9 +239,15 @@ const TEMPLATE = `<!DOCTYPE html>
             return Array.from(tags).slice(0, 4); 
         };
 
-        const PrayerCard = ({ m, onEditClick, forceExpand }) => {
+        const getTraining = (m, w, t) => m.training && m.training[\`w\${w}\`] && m.training[\`w\${w}\`][t] || false;
+
+        const PrayerCard = ({ m, onEditClick, forceExpand, onOpenTraining, globalShowAttendance, globalShowAssignment }) => {
             const [isExpanded, setIsExpanded] = useState(true);
             const tags = extractTags(m.prayer, m);
+
+            const hasAtt = globalShowAttendance || m.showAttendance;
+            const hasAss = globalShowAssignment || m.showAssignment;
+            const isTrainingVisible = hasAtt || hasAss; 
 
             useEffect(() => { setIsExpanded(forceExpand); }, [forceExpand]);
 
@@ -259,6 +269,14 @@ const TEMPLATE = `<!DOCTYPE html>
                 document.body.removeChild(textArea);
             };
 
+            let total = 0;
+            let completed = 0;
+            for(let w=1; w<=8; w++) {
+                if(hasAtt) { total++; if(getTraining(m, w, 'a')) completed++; }
+                if(hasAss) { total++; if(getTraining(m, w, 'h')) completed++; }
+            }
+            const progressPercent = total === 0 ? 0 : Math.round((completed / total) * 100);
+
             return (
                 <Card className="p-0 transition-all overflow-hidden border border-gray-100 shadow-sm hover:shadow-md">
                     <div className="p-4 md:p-5 flex justify-between items-start cursor-pointer hover:bg-gray-50 active:bg-gray-100 transition-colors relative" onClick={() => setIsExpanded(!isExpanded)}>
@@ -269,8 +287,14 @@ const TEMPLATE = `<!DOCTYPE html>
                                         <span className="text-xl md:text-2xl font-black text-gray-800">{m.name}</span>
                                         {m.role && <span className="text-sm font-bold text-gray-400">{m.role}</span>}
                                     </div>
+                                    {isTrainingVisible && (
+                                        <button onClick={(e) => { e.stopPropagation(); onOpenTraining(m); }} className="ml-1 flex items-center gap-1 px-2 py-1 bg-orange-50 text-orange-600 rounded-lg transition-colors active:scale-95 border border-orange-100" title="훈련현황">
+                                            <Icon name="award" className="w-4 h-4" />
+                                            <span className="text-xs font-black">{progressPercent}%</span>
+                                        </button>
+                                    )}
                                     {m.prayer && (
-                                        <button onClick={handleCopy} className="ml-1 p-1.5 text-gray-400 hover:text-[#802B22] hover:bg-red-50 rounded-lg transition-colors active:scale-95" title="기도제목 복사">
+                                        <button onClick={handleCopy} className="p-1.5 text-gray-400 hover:text-[#802B22] hover:bg-red-50 rounded-lg transition-colors active:scale-95" title="기도제목 복사">
                                             <Icon name="copy" className="w-4 h-4" />
                                         </button>
                                     )}
@@ -321,7 +345,7 @@ const TEMPLATE = `<!DOCTYPE html>
             );
         };
 
-        const PrayerListView = ({ members, onUpdate, onOpenAdmin, isGlobalAdmin, onRequestAdmin }) => {
+        const PrayerListView = ({ members, onUpdate, onOpenAdmin, isGlobalAdmin, onRequestAdmin, globalShowAttendance, globalShowAssignment }) => {
             const activeMembers = useMemo(() => members.filter(m => m.name && m.name.trim() !== ''), [members]);
             
             const [shuffledIds, setShuffledIds] = useState([]);
@@ -346,8 +370,10 @@ const TEMPLATE = `<!DOCTYPE html>
 
             const [selectedTag, setSelectedTag] = useState(null);
             const [isAllExpanded, setIsAllExpanded] = useState(true);
+            
             const [editingMember, setEditingMember] = useState(null);
             const [editDraft, setEditDraft] = useState("");
+            const [trainingMember, setTrainingMember] = useState(null);
 
             const filteredMembers = useMemo(() => {
                 if (selectedTag === '가나다순') return [...activeMembers].sort((a, b) => a.name.localeCompare(b.name));
@@ -357,11 +383,7 @@ const TEMPLATE = `<!DOCTYPE html>
 
             const openEdit = (m) => { setEditingMember(m); setEditDraft(m.prayer || ""); };
             const closeEdit = () => { setEditingMember(null); setEditDraft(""); };
-
-            const handleSavePrayer = () => {
-                onUpdate(editingMember.id, editDraft);
-                closeEdit();
-            };
+            const handleSavePrayer = () => { onUpdate(editingMember.id, editDraft); closeEdit(); };
 
             const handleShareAll = async () => {
                 const prayers = activeMembers.filter(m => m.prayer && m.prayer.trim() !== '').sort((a, b) => (a.order || 99) - (b.order || 99));
@@ -398,10 +420,6 @@ const TEMPLATE = `<!DOCTYPE html>
                             <span className="text-[#802B22] font-black text-[10px] tracking-widest uppercase">PRAYER REQUEST</span>
                             <h1 className="text-2xl font-black mt-1">기도제목</h1>
                         </div>
-                        <button onClick={() => { if (isGlobalAdmin) onOpenAdmin(); else onRequestAdmin(onOpenAdmin); }} className="p-2 text-gray-500 bg-white border border-gray-200 rounded-xl shadow-sm active:scale-95 hover:bg-gray-50 transition-colors flex items-center gap-1.5">
-                            <Icon name="settings" className="w-4 h-4" />
-                            <span className="text-xs font-black">명단 관리</span>
-                        </button>
                     </header>
 
                     <div className="flex flex-wrap gap-2.5 px-1">
@@ -427,13 +445,21 @@ const TEMPLATE = `<!DOCTYPE html>
                         {filteredMembers.length === 0 && <div className="text-center py-12 text-gray-400 font-bold text-base w-full block col-span-full">해당되는 기도제목이 없습니다.</div>}
                         {filteredMembers.map(m => (
                             <div key={m.id} className="break-inside-avoid mb-6 w-full block">
-                                <PrayerCard m={m} onEditClick={openEdit} forceExpand={isAllExpanded} />
+                                <PrayerCard 
+                                    m={m} 
+                                    onEditClick={openEdit} 
+                                    forceExpand={isAllExpanded} 
+                                    onOpenTraining={setTrainingMember} 
+                                    globalShowAttendance={globalShowAttendance}
+                                    globalShowAssignment={globalShowAssignment}
+                                />
                             </div>
                         ))}
                     </div>
 
+                    {/* 기도제목 수정 모달 */}
                     {editingMember && ReactDOM.createPortal(
-                        <div className="fixed inset-0 z-[99999] bg-white/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 fade-in" onClick={closeEdit}>
+                        <div className="fixed inset-0 z-[99999] bg-black/40 backdrop-blur-sm flex flex-col items-center justify-center p-4 fade-in" onClick={closeEdit}>
                             <div className="w-full max-w-2xl mx-auto flex flex-col max-h-full shadow-2xl rounded-3xl bg-white" onClick={e=>e.stopPropagation()}>
                                 <Card className="border-t-8 border-[#802B22] fade-in p-5 md:p-8 flex flex-col overflow-hidden w-full max-h-[85vh]">
                                     <div className="flex justify-between items-center mb-6 shrink-0">
@@ -461,12 +487,162 @@ const TEMPLATE = `<!DOCTYPE html>
                         </div>,
                         document.body
                     )}
+
+                    {/* 개인 훈련 현황 조회 모달 */}
+                    {trainingMember && (() => {
+                        const hasAtt = globalShowAttendance || trainingMember.showAttendance;
+                        const hasAss = globalShowAssignment || trainingMember.showAssignment;
+                        
+                        let total = 0;
+                        let completed = 0;
+                        for(let w=1; w<=8; w++) {
+                            if(hasAtt) { total++; if(getTraining(trainingMember, w, 'a')) completed++; }
+                            if(hasAss) { total++; if(getTraining(trainingMember, w, 'h')) completed++; }
+                        }
+                        const progressPercent = total === 0 ? 0 : Math.round((completed / total) * 100);
+
+                        return ReactDOM.createPortal(
+                            <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 fade-in" onClick={() => setTrainingMember(null)}>
+                                <div className="bg-white rounded-[2rem] w-full max-w-sm shadow-2xl overflow-hidden" onClick={e=>e.stopPropagation()}>
+                                    <div className="bg-orange-50 px-6 py-5 flex items-center justify-between border-b border-orange-100">
+                                        <div>
+                                            <div className="text-orange-600 text-[10px] font-black uppercase tracking-widest mb-1">TRAINING STATUS</div>
+                                            <div className="text-gray-800 text-xl font-black">{trainingMember.name} <span className="text-sm font-bold text-gray-500">{trainingMember.role}</span></div>
+                                        </div>
+                                        <button onClick={() => setTrainingMember(null)} className="p-2 rounded-full text-gray-500 active:scale-95 hover:bg-orange-100">
+                                            <Icon name="x" className="w-5 h-5"/>
+                                        </button>
+                                    </div>
+                                    
+                                    <div className="p-6">
+                                        <div className="flex justify-between items-end mb-2">
+                                            <span className="text-xs font-black text-gray-500">전체 달성률</span>
+                                            <span className="text-lg font-black text-orange-600">{progressPercent}%</span>
+                                        </div>
+                                        <div className="w-full bg-gray-100 rounded-full h-3 mb-6 overflow-hidden">
+                                            <div className="bg-orange-500 h-3 rounded-full transition-all duration-500" style={{ width: `${progressPercent}%` }}></div>
+                                        </div>
+
+                                        <div className="space-y-2 overflow-y-auto max-h-[50vh] pr-1 custom-scrollbar">
+                                            {[1,2,3,4,5,6,7,8].map(w => (
+                                                <div key={w} className="flex justify-between items-center p-3 bg-gray-50 rounded-xl border border-gray-100">
+                                                    <span className="font-black text-gray-700">{w}주차</span>
+                                                    <div className="flex gap-4">
+                                                        {hasAtt && (
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="text-xs font-bold text-gray-500">출석</span>
+                                                                {getTraining(trainingMember, w, 'a') ? <Icon name="check-circle-2" className="w-4 h-4 text-green-500" /> : <Icon name="circle" className="w-4 h-4 text-gray-300" />}
+                                                            </div>
+                                                        )}
+                                                        {hasAss && (
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="text-xs font-bold text-gray-500">과제</span>
+                                                                {getTraining(trainingMember, w, 'h') ? <Icon name="check-circle-2" className="w-4 h-4 text-blue-500" /> : <Icon name="circle" className="w-4 h-4 text-gray-300" />}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="px-6 pb-6">
+                                        <button onClick={() => setTrainingMember(null)} className="w-full py-3 bg-gray-800 text-white font-black rounded-2xl active:scale-95 hover:bg-gray-900">닫기</button>
+                                    </div>
+                                </div>
+                            </div>,
+                            document.body
+                        );
+                    })()}
                 </div>
             );
         };
 
-        const DirectoryModal = ({ members, onClose, onGlobalSave, onAddMember, onDeleteMember, onChangeAdminPass }) => {
-            const [showChangePwd, setShowChangePwd] = useState(false);
+        // 관리자 전용 훈련 현황 일괄 체크 모달
+        const AdminTrainingModal = ({ members, onClose, onToggleTraining }) => {
+            const sortedMembers = useMemo(() => {
+                return [...members].sort((a,b) => (a.order || 99) - (b.order || 99));
+            }, [members]);
+
+            return ReactDOM.createPortal(
+                <div className="fixed inset-0 z-[160] bg-[#F3F4F6] flex flex-col animate-slide-up">
+                    <header className="p-4 bg-white border-b border-gray-100 shrink-0 shadow-sm safe-top flex justify-center">
+                        <div className="w-full max-w-6xl flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <button onClick={onClose} className="p-2 bg-gray-50 rounded-full text-gray-500 active:scale-95 transition-transform hover:bg-gray-200"><Icon name="chevron-left" className="w-6 h-6" /></button>
+                                <h2 className="text-xl font-black text-gray-800 tracking-tighter">훈련 현황 관리 (8주)</h2>
+                            </div>
+                        </div>
+                    </header>
+
+                    <div className="flex-1 overflow-auto p-4 md:p-6 safe-bottom flex flex-col items-center custom-scrollbar">
+                        <div className="w-full max-w-6xl">
+                            <div className="bg-orange-50 border border-orange-100 p-4 rounded-xl mb-4 text-sm text-orange-700 font-bold leading-relaxed shadow-sm">
+                                💡 체크박스를 누르면 <strong>실시간으로 자동 저장</strong>됩니다. 모바일에서는 화면을 <strong>좌우로 스크롤</strong>하세요.
+                            </div>
+                            
+                            <div className="w-full rounded-xl border border-gray-200 shadow-sm bg-white overflow-hidden">
+                                <div className="overflow-x-auto custom-scrollbar">
+                                    <table className="w-full min-w-[1000px] text-sm text-left">
+                                        <thead className="bg-gray-50 text-gray-600 font-black text-[11px] uppercase tracking-widest border-b border-gray-200">
+                                            <tr>
+                                                <th className="px-4 py-3 table-sticky-col z-20">이름</th>
+                                                {[1,2,3,4,5,6,7,8].map(w => (
+                                                    <th key={w} colSpan="2" className="px-2 py-3 text-center border-l border-gray-200 bg-gray-100">{w}주차</th>
+                                                ))}
+                                            </tr>
+                                            <tr>
+                                                <th className="px-4 py-2 table-sticky-col z-20 border-b border-gray-200"></th>
+                                                {[1,2,3,4,5,6,7,8].map(w => (
+                                                    <React.Fragment key={w}>
+                                                        <th className="px-1 py-2 text-center border-l border-b border-gray-200 text-green-600">출석</th>
+                                                        <th className="px-1 py-2 text-center border-b border-gray-200 text-blue-600">과제</th>
+                                                    </React.Fragment>
+                                                ))}
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-gray-100">
+                                            {sortedMembers.map(m => (
+                                                <tr key={m.id} className="hover:bg-orange-50/30 transition-colors">
+                                                    <td className="px-4 py-3 table-sticky-col-white z-10 font-black text-gray-800 border-b border-gray-100">
+                                                        {m.name} <span className="text-xs font-bold text-gray-400 ml-1">{m.role}</span>
+                                                    </td>
+                                                    {[1,2,3,4,5,6,7,8].map(w => (
+                                                        <React.Fragment key={w}>
+                                                            <td className="px-1 py-3 text-center border-l border-gray-100">
+                                                                <input 
+                                                                    type="checkbox" 
+                                                                    checked={getTraining(m, w, 'a')} 
+                                                                    onChange={() => onToggleTraining(m.id, w, 'a', getTraining(m, w, 'a'))} 
+                                                                    className="w-5 h-5 text-green-600 rounded border-gray-300 focus:ring-green-500 cursor-pointer accent-green-600"
+                                                                />
+                                                            </td>
+                                                            <td className="px-1 py-3 text-center">
+                                                                <input 
+                                                                    type="checkbox" 
+                                                                    checked={getTraining(m, w, 'h')} 
+                                                                    onChange={() => onToggleTraining(m.id, w, 'h', getTraining(m, w, 'h'))} 
+                                                                    className="w-5 h-5 text-blue-600 rounded border-gray-300 focus:ring-blue-500 cursor-pointer accent-blue-600"
+                                                                />
+                                                            </td>
+                                                        </React.Fragment>
+                                                    ))}
+                                                </tr>
+                                            ))}
+                                            {sortedMembers.length === 0 && <tr><td colSpan="17" className="p-8 text-center text-gray-400 font-bold">등록된 멤버가 없습니다.</td></tr>}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            );
+        };
+
+        // 🚀 통합 관리자 모달 (스크롤 기반 단일 뷰 구성)
+        const AdminModal = ({ members, onClose, onGlobalSave, onAddMember, onDeleteMember, onChangeAdminPass, onOpenTrainingTable, globalShowAttendance, globalShowAssignment, onToggleGlobalAttendance, onToggleGlobalAssignment }) => {
             const [newPwd, setNewPwd] = useState('');
             const [drafts, setDrafts] = useState({});
             const [hasChanges, setHasChanges] = useState(false);
@@ -478,26 +654,56 @@ const TEMPLATE = `<!DOCTYPE html>
             useEffect(() => {
                 const initialDrafts = {};
                 sortedMembers.forEach(m => {
-                    initialDrafts[m.id] = { name: m.name || '', role: m.role || '' };
+                    initialDrafts[m.id] = { 
+                        name: m.name || '', 
+                        role: m.role || '', 
+                        showAttendance: m.showAttendance || false,
+                        showAssignment: m.showAssignment || false
+                    };
                 });
                 setDrafts(initialDrafts);
                 setHasChanges(false);
             }, [sortedMembers]);
 
+            // 글로벌 스위치 상태
+            const isAllAtt = sortedMembers.length > 0 && sortedMembers.every(m => drafts[m.id]?.showAttendance);
+            const isAllAss = sortedMembers.length > 0 && sortedMembers.every(m => drafts[m.id]?.showAssignment);
+
+            const handleToggleGlobalAtt = () => {
+                const newVal = !isAllAtt;
+                setDrafts(prev => {
+                    const next = { ...prev };
+                    Object.keys(next).forEach(id => { next[id].showAttendance = newVal; });
+                    return next;
+                });
+                setHasChanges(true);
+            };
+
+            const handleToggleGlobalAss = () => {
+                const newVal = !isAllAss;
+                setDrafts(prev => {
+                    const next = { ...prev };
+                    Object.keys(next).forEach(id => { next[id].showAssignment = newVal; });
+                    return next;
+                });
+                setHasChanges(true);
+            };
+
             const handleChangePwd = () => {
-                onChangeAdminPass(newPwd); setShowChangePwd(false); setNewPwd('');
+                if(!newPwd) return;
+                onChangeAdminPass(newPwd); setNewPwd('');
                 alert("관리자 비밀번호가 변경되었습니다.");
             };
 
             const executeGlobalSave = async (showAlert = true) => {
                 await onGlobalSave(sortedMembers, drafts);
                 setHasChanges(false);
-                if (showAlert) alert('명단 업데이트가 저장되었습니다.');
+                if (showAlert) alert('업데이트가 저장되었습니다.');
             };
 
             const handleBack = () => {
                 if (hasChanges) {
-                    if (confirm("변경 사항을 저장하시겠습니까?\\n[확인] 저장 후 닫기\\n[취소] 저장하지 않고 닫기")) {
+                    if (confirm("변경 사항을 저장하시겠습니까?\n[확인] 저장 후 닫기\n[취소] 저장하지 않고 닫기")) {
                         executeGlobalSave(false).then(() => onClose());
                     } else { onClose(); }
                 } else { onClose(); }
@@ -505,47 +711,90 @@ const TEMPLATE = `<!DOCTYPE html>
 
             return ReactDOM.createPortal(
                 <div className="fixed inset-0 z-[150] bg-[#F3F4F6] flex flex-col animate-slide-up">
-                    <header className="p-4 bg-white border-b border-gray-100 shrink-0 shadow-sm safe-top flex justify-center">
-                        <div className="w-full max-w-4xl flex items-center justify-between">
+                    <header className="bg-white border-b border-gray-100 shrink-0 shadow-sm safe-top">
+                        <div className="p-4 flex items-center justify-between w-full max-w-6xl mx-auto">
                             <div className="flex items-center gap-3">
                                 <button onClick={handleBack} className="p-2 bg-gray-50 rounded-full text-gray-500 active:scale-95 transition-transform hover:bg-gray-200"><Icon name="chevron-left" className="w-6 h-6" /></button>
-                                <h2 className="text-xl font-black text-gray-800 tracking-tighter">명단 관리 (관리자)</h2>
+                                <h2 className="text-xl font-black text-gray-800 tracking-tighter">관리자 메뉴</h2>
                             </div>
                             <div className="flex gap-2">
-                                <button onClick={() => setShowChangePwd(true)} className="hidden sm:block px-4 py-2 bg-gray-100 text-gray-600 text-xs font-black rounded-lg active:scale-95 hover:bg-gray-200">비번변경</button>
                                 <button onClick={async () => { if (hasChanges) await executeGlobalSave(false); onAddMember(); }} className="px-3 md:px-4 py-2 bg-gray-800 text-white text-xs font-black rounded-lg active:scale-95 hover:bg-gray-900">새 멤버 추가</button>
                                 <button onClick={() => executeGlobalSave(true)} className="px-3 md:px-4 py-2 bg-[#802B22] text-white text-sm font-black rounded-lg active:scale-95 shadow-md flex items-center gap-1.5 hover:bg-[#6c231c]"><Icon name="save" className="w-4 h-4"/>업데이트 저장</button>
                             </div>
                         </div>
                     </header>
 
-                    <div className="flex-1 overflow-auto p-4 md:p-6 safe-bottom flex flex-col items-center custom-scrollbar">
-                        <div className="w-full max-w-4xl">
-                            <div className="bg-red-50 border border-red-100 p-4 rounded-xl mb-4 text-sm text-red-600 font-bold leading-relaxed shadow-sm flex justify-between items-center">
-                                <span>💡 멤버의 이름과 직분을 수정한 후 상단 <strong className="text-[#802B22]">[업데이트 저장]</strong>을 눌러주세요.</span>
-                                <button onClick={() => setShowChangePwd(true)} className="sm:hidden px-3 py-1.5 bg-white text-gray-600 text-xs font-black rounded-md border border-red-200 active:scale-95">비번변경</button>
-                            </div>
+                    <div className="flex-1 overflow-auto p-4 md:p-6 safe-bottom flex flex-col items-center custom-scrollbar space-y-6">
+                        <div className="w-full max-w-4xl space-y-6">
                             
-                            <div className="w-full rounded-xl border border-gray-200 shadow-sm bg-white overflow-hidden">
-                                <div className="grid grid-cols-12 gap-2 bg-gray-50 text-gray-500 font-black text-xs uppercase tracking-widest p-4 border-b border-gray-200">
-                                    <div className="col-span-5">이름</div>
-                                    <div className="col-span-5">직분</div>
-                                    <div className="col-span-2 text-center">관리</div>
+                            {/* 1. 상단 훈련 통계/환경설정 패널 */}
+                            <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4 fade-in">
+                                <button onClick={onOpenTrainingTable} className="w-full py-4 bg-orange-50 text-orange-700 font-black rounded-xl border border-orange-200 active:scale-95 transition-colors flex items-center justify-center gap-2 shadow-sm hover:bg-orange-100">
+                                    <Icon name="table" className="w-5 h-5" />
+                                    전체 출석/과제 표 현황 열기
+                                </button>
+                                
+                                <div className="flex justify-between items-center pt-4 border-t border-gray-100">
+                                    <div>
+                                        <h3 className="font-black text-gray-800">전체 출석 공개 (Global)</h3>
+                                        <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5">켜면 전체 멤버에게 출석 현황을 공개합니다.</p>
+                                    </div>
+                                    <button onClick={handleToggleGlobalAtt} className={`w-12 h-6 rounded-full transition-colors relative shadow-inner shrink-0 ${isAllAtt ? 'bg-[#802B22]' : 'bg-gray-300'}`}>
+                                        <div className={`w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform ${isAllAtt ? 'translate-x-6' : 'translate-x-0.5'}`}></div>
+                                    </button>
+                                </div>
+
+                                <div className="flex justify-between items-center pt-2">
+                                    <div>
+                                        <h3 className="font-black text-gray-800">전체 과제 공개 (Global)</h3>
+                                        <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5">켜면 전체 멤버에게 과제 현황을 공개합니다.</p>
+                                    </div>
+                                    <button onClick={handleToggleGlobalAss} className={`w-12 h-6 rounded-full transition-colors relative shadow-inner shrink-0 ${isAllAss ? 'bg-[#802B22]' : 'bg-gray-300'}`}>
+                                        <div className={`w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform ${isAllAss ? 'translate-x-6' : 'translate-x-0.5'}`}></div>
+                                    </button>
+                                </div>
+                                
+                                <div className="flex justify-between items-center pt-4 border-t border-gray-100">
+                                    <h3 className="font-black text-gray-800 text-sm">비번 변경</h3>
+                                    <div className="flex gap-2">
+                                        <input type="password" value={newPwd} onChange={e=>setNewPwd(e.target.value)} placeholder="새 비밀번호" className="w-32 p-2 bg-gray-50 border border-gray-200 rounded-lg text-sm font-black outline-none focus:border-[#802B22]" />
+                                        <button onClick={handleChangePwd} className="px-3 py-2 bg-gray-800 text-white text-xs font-black rounded-lg active:scale-95">변경</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* 2. 명단 관리 패널 */}
+                            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden fade-in">
+                                <div className="bg-red-50 p-3 text-xs text-red-600 font-bold border-b border-red-100">
+                                    💡 이름, 직분, 개인별 훈련 ON/OFF를 설정하고 반드시 상단 <strong className="text-[#802B22]">[업데이트 저장]</strong>을 눌러주세요.
+                                </div>
+                                <div className="grid grid-cols-12 gap-1 bg-gray-50 text-gray-500 font-black text-[10px] sm:text-xs uppercase tracking-widest p-3 border-b border-gray-200 text-center">
+                                    <div className="col-span-3 text-left pl-1">이름</div>
+                                    <div className="col-span-3 text-left pl-1">직분</div>
+                                    <div className="col-span-2">출석ON</div>
+                                    <div className="col-span-2">과제ON</div>
+                                    <div className="col-span-2">관리</div>
                                 </div>
                                 <div className="divide-y divide-gray-100">
                                     {sortedMembers.map(m => {
                                         const draft = drafts[m.id];
                                         if (!draft) return null;
                                         return (
-                                            <div key={m.id} className="grid grid-cols-12 gap-2 p-4 items-center bg-blue-50/10 hover:bg-blue-50/30 transition-colors">
-                                                <div className="col-span-5 pr-2">
-                                                    <input className="w-full p-2.5 bg-white border border-blue-200 rounded-xl text-sm outline-none focus:border-[#802B22] font-bold shadow-sm" value={draft.name} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, name: e.target.value}})); setHasChanges(true);}} placeholder="이름 입력"/>
+                                            <div key={m.id} className="grid grid-cols-12 gap-1 p-3 items-center hover:bg-gray-50 transition-colors">
+                                                <div className="col-span-3 pr-1">
+                                                    <input className="w-full p-2 bg-white border border-gray-200 rounded-lg text-sm outline-none focus:border-[#802B22] font-bold shadow-sm" value={draft.name} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, name: e.target.value}})); setHasChanges(true);}} placeholder="이름"/>
                                                 </div>
-                                                <div className="col-span-5 pr-2">
-                                                    <input className="w-full p-2.5 bg-white border border-blue-200 rounded-xl text-sm outline-none focus:border-[#802B22] font-bold shadow-sm" value={draft.role} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, role: e.target.value}})); setHasChanges(true);}} placeholder="직분 (예: 집사, 청년)"/>
+                                                <div className="col-span-3 pr-1">
+                                                    <input className="w-full p-2 bg-white border border-gray-200 rounded-lg text-sm outline-none focus:border-[#802B22] font-bold shadow-sm" value={draft.role} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, role: e.target.value}})); setHasChanges(true);}} placeholder="직분"/>
+                                                </div>
+                                                <div className="col-span-2 flex justify-center">
+                                                    <input type="checkbox" checked={draft.showAttendance} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, showAttendance: e.target.checked}})); setHasChanges(true);}} className="w-5 h-5 accent-[#802B22] cursor-pointer" />
+                                                </div>
+                                                <div className="col-span-2 flex justify-center">
+                                                    <input type="checkbox" checked={draft.showAssignment} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, showAssignment: e.target.checked}})); setHasChanges(true);}} className="w-5 h-5 accent-[#802B22] cursor-pointer" />
                                                 </div>
                                                 <div className="col-span-2 text-center">
-                                                    <button onClick={() => onDeleteMember(m.id)} className="w-full px-2 py-2.5 bg-white text-red-600 text-xs font-black rounded-xl active:scale-95 shadow-sm hover:bg-red-50 transition-colors border border-red-200">삭제</button>
+                                                    <button onClick={() => onDeleteMember(m.id)} className="w-full px-1 py-2 bg-white text-red-600 text-[11px] sm:text-xs font-black rounded-lg active:scale-95 shadow-sm hover:bg-red-50 transition-colors border border-red-200">삭제</button>
                                                 </div>
                                             </div>
                                         );
@@ -555,28 +804,6 @@ const TEMPLATE = `<!DOCTYPE html>
                             </div>
                         </div>
                     </div>
-
-                    {showChangePwd && ReactDOM.createPortal(
-                        <div className="fixed inset-0 z-[200] bg-white/80 backdrop-blur-sm flex items-center justify-center p-4 fade-in" onClick={() => setShowChangePwd(false)}>
-                            <div className="bg-white p-8 rounded-[2rem] w-full max-w-sm shadow-2xl border border-gray-100 text-center" onClick={e=>e.stopPropagation()}>
-                                <h3 className="text-2xl font-black text-gray-800 mb-6">새 비밀번호 설정</h3>
-                                <input 
-                                    type="password" 
-                                    value={newPwd} 
-                                    onChange={e=>setNewPwd(e.target.value)} 
-                                    onKeyDown={(e) => { if (e.key === 'Enter') handleChangePwd(); }}
-                                    className="w-full p-4 bg-[#F3F4F6] border border-transparent rounded-2xl font-black text-center text-xl tracking-[0.2em] mb-6 outline-none focus:border-[#802B22] transition-colors" 
-                                    placeholder="••••••••"
-                                    autoFocus
-                                />
-                                <div className="flex gap-3 mt-2">
-                                    <button onClick={() => setShowChangePwd(false)} className="flex-1 py-4 text-gray-500 text-lg font-black rounded-2xl active:scale-95 hover:bg-gray-50 transition-colors">취소</button>
-                                    <button onClick={handleChangePwd} className="flex-1 py-4 bg-[#802B22] text-white text-lg font-black rounded-2xl active:scale-95 shadow-md hover:bg-[#6c231c] transition-colors">변경 완료</button>
-                                </div>
-                            </div>
-                        </div>,
-                        document.body
-                    )}
                 </div>,
                 document.body
             );
@@ -584,9 +811,14 @@ const TEMPLATE = `<!DOCTYPE html>
 
         const App = () => {
             const [ready, setReady] = useState(false);
-            const [showDirectory, setShowDirectory] = useState(false); 
+            const [showAdminModal, setShowAdminModal] = useState(false); 
+            const [showTrainingAdmin, setShowTrainingAdmin] = useState(false); 
             const [members, setMembers] = useState([]);
             const [adminPass, setAdminPass] = useState("00");
+            
+            // 글로벌 설정 (UI에는 동기화되어 있지만 실제 사용되지 않음. 멤버별 설정으로 대체)
+            const [globalShowAttendance, setGlobalShowAttendance] = useState(false); 
+            const [globalShowAssignment, setGlobalShowAssignment] = useState(false);
 
             const [isGlobalAdmin, setIsGlobalAdmin] = useState(false);
             const [showGlobalAuth, setShowGlobalAuth] = useState(false);
@@ -615,9 +847,9 @@ const TEMPLATE = `<!DOCTYPE html>
                         let list = s.docs.map(d => ({ id: d.id, ...d.data() }));
                         if (list.length === 0) {
                             const defaultMembers = [
-                                { name: "홍길동", role: "리더", prayer: "", order: 1 },
-                                { name: "김철수", role: "멤버", prayer: "", order: 2 },
-                                { name: "이영희", role: "멤버", prayer: "", order: 3 },
+                                { name: "홍길동", role: "리더", prayer: "", order: 1, showAttendance: false, showAssignment: false },
+                                { name: "김철수", role: "멤버", prayer: "", order: 2, showAttendance: false, showAssignment: false },
+                                { name: "이영희", role: "멤버", prayer: "", order: 3, showAttendance: false, showAssignment: false },
                             ];
                             defaultMembers.forEach(m => {
                                 window.FB_SDK.addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'members'), m);
@@ -627,8 +859,12 @@ const TEMPLATE = `<!DOCTYPE html>
                     });
 
                     onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), s => {
-                        if (s.exists()) { setAdminPass(s.data().password); }
-                        else { window.FB_SDK.setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), { password: "00" }); }
+                        if (s.exists()) { 
+                            setAdminPass(s.data().password); 
+                        }
+                        else { 
+                            window.FB_SDK.setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), { password: "00" }); 
+                        }
                     });
 
                     setReady(true);
@@ -649,7 +885,10 @@ const TEMPLATE = `<!DOCTYPE html>
                     const draft = draftsMap[m.id];
                     if (!draft) continue;
                     promises.push(updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', m.id), {
-                        name: draft.name, role: draft.role
+                        name: draft.name, 
+                        role: draft.role,
+                        showAttendance: draft.showAttendance || false,
+                        showAssignment: draft.showAssignment || false
                     }));
                 }
                 await Promise.all(promises);
@@ -657,7 +896,7 @@ const TEMPLATE = `<!DOCTYPE html>
 
             const handleAddMember = async () => {
                 const { db, collection, addDoc, appId } = window.FB_SDK;
-                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'members'), { name: "", role: "", prayer: "", order: members.length + 1 });
+                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'members'), { name: "", role: "", prayer: "", order: members.length + 1, showAttendance: false, showAssignment: false });
             };
 
             const handleDeleteMember = async (memberId) => {
@@ -667,9 +906,22 @@ const TEMPLATE = `<!DOCTYPE html>
             };
 
             const handleChangeAdminPass = async (newPwd) => {
-                const { db, doc, setDoc, appId } = window.FB_SDK;
-                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), { password: newPwd });
+                const { db, doc, updateDoc, appId } = window.FB_SDK;
+                await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), { password: newPwd });
                 setAdminPass(newPwd);
+            };
+
+            const handleToggleTraining = async (memberId, week, type, currentVal) => {
+                const { db, doc, updateDoc, appId } = window.FB_SDK;
+                const fieldPath = `training.w${week}.${type}`;
+                try {
+                    await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', memberId), {
+                        [fieldPath]: !currentVal
+                    });
+                } catch (e) {
+                    console.error("Training update error:", e);
+                    alert("업데이트 중 오류가 발생했습니다.");
+                }
             };
 
             if (!ready) return <div className="h-screen flex items-center justify-center w-full"><div className="w-12 h-12 border-4 border-[#802B22] border-t-transparent rounded-full animate-spin"></div></div>;
@@ -677,14 +929,24 @@ const TEMPLATE = `<!DOCTYPE html>
             return (
                 <div className="w-full min-h-[100dvh] bg-[#F3F4F6] flex flex-col relative overflow-x-hidden">
                     
+                    {/* 통합된 상단 헤더 */}
                     <div className="bg-white border-b border-gray-100 shadow-sm z-40 flex justify-center w-full fixed top-0">
                         <div className="w-full max-w-6xl flex items-center gap-3 p-4 md:p-5">
                             <img src="https://raw.githubusercontent.com/jongsungjoo/grace/refs/heads/main/logo.png" className="w-9 h-9 object-contain rounded-xl" alt="logo" />
-                            <h2 className="text-[19px] md:text-xl font-black tracking-tighter text-gray-800 flex-1">__COMMUNITY__ __SOON_DISPLAY__ 중보기도 매니저</h2>
-                            {isGlobalAdmin && (
-                                <button onClick={logoutAdmin} className="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 border border-red-200 text-[#802B22] text-xs font-black rounded-xl active:scale-95 hover:bg-red-100 transition-colors shadow-sm">
-                                    <Icon name="lock" className="w-3.5 h-3.5" />
-                                    관리자 종료
+                            <h2 className="text-[19px] md:text-xl font-black tracking-tighter text-gray-800 flex-1">2026 하반기 온유 OGP 2조</h2>
+                            {isGlobalAdmin ? (
+                                <div className="flex gap-2">
+                                    <button onClick={() => setShowAdminModal(true)} className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-black rounded-xl active:scale-95 transition-colors shadow-sm" title="관리자 메뉴">
+                                        <Icon name="settings" className="w-4 h-4" />
+                                        <span className="hidden sm:inline">관리자 메뉴</span>
+                                    </button>
+                                    <button onClick={logoutAdmin} className="p-2 text-[#802B22] bg-red-50 hover:bg-red-100 rounded-xl transition-colors shadow-sm border border-red-100" title="관리자 로그아웃">
+                                        <Icon name="unlock" className="w-5 h-5" />
+                                    </button>
+                                </div>
+                            ) : (
+                                <button onClick={() => requestAdmin(() => setShowAdminModal(true))} className="p-2 text-gray-400 hover:text-gray-600 rounded-xl transition-colors" title="관리자 로그인">
+                                    <Icon name="lock" className="w-5 h-5" />
                                 </button>
                             )}
                         </div>
@@ -716,8 +978,27 @@ const TEMPLATE = `<!DOCTYPE html>
 
                     <div className="main-content flex-1 w-full flex justify-center pt-[74px] md:pt-[80px] pb-10 bg-[#F3F4F6]">
                         <div className="w-full max-w-6xl p-4 md:p-6">
-                            <PrayerListView members={members} onUpdate={handleUpdatePrayer} onOpenAdmin={() => setShowDirectory(true)} isGlobalAdmin={isGlobalAdmin} onRequestAdmin={requestAdmin} />
-                            {showDirectory && <DirectoryModal members={members} onClose={() => setShowDirectory(false)} onGlobalSave={handleGlobalSaveMembers} onAddMember={handleAddMember} onDeleteMember={handleDeleteMember} onChangeAdminPass={handleChangeAdminPass} />}
+                            <PrayerListView members={members} onUpdate={handleUpdatePrayer} />
+                            
+                            {showAdminModal && (
+                                <AdminModal 
+                                    members={members} 
+                                    onClose={() => setShowAdminModal(false)} 
+                                    onGlobalSave={handleGlobalSaveMembers} 
+                                    onAddMember={handleAddMember} 
+                                    onDeleteMember={handleDeleteMember} 
+                                    onChangeAdminPass={handleChangeAdminPass} 
+                                    onOpenTrainingTable={() => setShowTrainingAdmin(true)}
+                                />
+                            )}
+
+                            {showTrainingAdmin && (
+                                <AdminTrainingModal 
+                                    members={members} 
+                                    onClose={() => setShowTrainingAdmin(false)} 
+                                    onToggleTraining={handleToggleTraining} 
+                                />
+                            )}
                         </div>
                     </div>
                 </div>
@@ -726,77 +1007,6 @@ const TEMPLATE = `<!DOCTYPE html>
         
         const root = ReactDOM.createRoot(document.getElementById('root'));
         root.render(<App />);
-    <`+`/script>
-</body>
-</html>`;
-
-function onInput() {
-    const c = document.getElementById('communityName').value.trim();
-    const s = document.getElementById('soonName').value.trim();
-    const btn = document.getElementById('genBtn');
-    if(c && s) {
-        btn.disabled = false;
-        document.getElementById('previewBox').style.display = 'block';
-        document.getElementById('prev-title').innerText = c + " " + s + " 중보기도 매니저";
-        const cid = c.replace(/[^가-힣a-zA-Z0-9]/g, '');
-        const sid = s.replace(/[^가-힣a-zA-Z0-9]/g, '');
-        const autoId = "pray_" + cid + "_" + sid + "_" + Math.floor(Math.random()*1000);
-        document.getElementById('prev-appid').innerText = autoId;
-        window.tempAppId = autoId;
-    } else {
-        btn.disabled = true;
-        document.getElementById('previewBox').style.display = 'none';
-        window.tempAppId = null;
-    }
-}
-
-let generatedFileUrl = null;
-
-function generate() {
-    const c = document.getElementById('communityName').value.trim();
-    const s = document.getElementById('soonName').value.trim();
-    const appId = window.tempAppId;
-    if(!c || !s || !appId) return;
-
-    const btnText = document.getElementById('btnText');
-    const spinner = document.getElementById('spinner');
-    const btn = document.getElementById('genBtn');
-
-    btnText.innerText = " 생성 중...";
-    spinner.style.display = "inline-block";
-    btn.disabled = true;
-
-    setTimeout(() => {
-        const compactName = s.replace(/\s+/g, '');
-        
-        let finalHtml = TEMPLATE
-            .replace(/__COMMUNITY__/g, c)
-            .replace(/__SOON_DISPLAY__/g, s)
-            .replace(/__SOON_COMPACT__/g, compactName)
-            .replace(/__APP_ID__/g, appId);
-        
-        const blob = new Blob([finalHtml], { type: 'text/html' });
-        if(generatedFileUrl) URL.revokeObjectURL(generatedFileUrl);
-        generatedFileUrl = URL.createObjectURL(blob);
-        
-        const a = document.createElement('a');
-        a.href = generatedFileUrl;
-        a.download = "중보기도매니저_" + c + "_" + compactName + ".html";
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-
-        btnText.innerText = "📥 사이트 파일 생성 및 다운로드";
-        spinner.style.display = "none";
-        btn.disabled = false;
-
-        document.getElementById('netlifyBox').style.display = 'block';
-    }, 600);
-}
-
-function openNetlify() {
-    window.open('https://app.netlify.com/drop', '_blank');
-}
-</script>
+    </script>
 </body>
 </html>
