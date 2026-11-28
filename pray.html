@@ -224,7 +224,7 @@ const TEMPLATE = `<!DOCTYPE html>
             <div className={"bg-white rounded-[32px] p-6 card-shadow " + className}>{children}</div>
         );
 
-        const extractTags = (text, member) => {
+        const extractTags = (text) => {
             if (!text) return [];
             const tags = new Set();
             const healthText = text.replace(/건강한\\s*가정/g, '');
@@ -243,7 +243,7 @@ const TEMPLATE = `<!DOCTYPE html>
 
         const PrayerCard = ({ m, onEditClick, forceExpand, onOpenTraining, onNotify }) => {
             const [isExpanded, setIsExpanded] = useState(true);
-            const tags = extractTags(m.prayer, m);
+            const tags = extractTags(m.prayer);
             const isTrainingVisible = m.showAttendance || m.showAssignment;
 
             useEffect(() => { setIsExpanded(forceExpand); }, [forceExpand]);
@@ -361,7 +361,7 @@ const TEMPLATE = `<!DOCTYPE html>
 
             const allTags = useMemo(() => {
                 const tags = new Set();
-                activeMembers.forEach(m => extractTags(m.prayer, m).forEach(t => tags.add(t)));
+                activeMembers.forEach(m => extractTags(m.prayer).forEach(t => tags.add(t)));
                 return Array.from(tags);
             }, [activeMembers]);
 
@@ -374,7 +374,7 @@ const TEMPLATE = `<!DOCTYPE html>
             const filteredMembers = useMemo(() => {
                 if (selectedTag === '가나다순') return [...activeMembers].sort((a, b) => a.name.localeCompare(b.name));
                 if (!selectedTag) return displayMembers;
-                return displayMembers.filter(m => extractTags(m.prayer, m).includes(selectedTag));
+                return displayMembers.filter(m => extractTags(m.prayer).includes(selectedTag));
             }, [displayMembers, activeMembers, selectedTag]);
 
             const openEdit = (m) => { setEditingMember(m); setEditDraft(m.prayer || ""); };
@@ -630,7 +630,6 @@ const TEMPLATE = `<!DOCTYPE html>
             );
         };
 
-        // 통합 관리자 모달 (누락되었던 AdminModal 컴포넌트 복구)
         const AdminModal = ({ members, onClose, onGlobalSave, onAddMember, onDeleteMember, onChangeAdminPass, onOpenTrainingTable, onNotify, onRequestConfirm }) => {
             const [newPwd, setNewPwd] = useState('');
             const [drafts, setDrafts] = useState({});
@@ -829,6 +828,12 @@ const TEMPLATE = `<!DOCTYPE html>
                 setToastMsg(msg);
                 setTimeout(() => setToastMsg(''), 2500);
             };
+
+            const requestAdmin = (action) => {
+                if (isGlobalAdmin) { action(); }
+                else { setPendingGlobalAction(() => action); setShowGlobalAuth(true); }
+            };
+
             const handleGlobalAuthConfirm = () => {
                 if (globalAuthInput === adminPass) {
                     setIsGlobalAdmin(true); setShowGlobalAuth(false); setGlobalAuthInput(''); setGlobalAuthError('');
@@ -839,30 +844,35 @@ const TEMPLATE = `<!DOCTYPE html>
 
             useEffect(() => {
                 const init = async () => {
-                    const { auth, signInAnonymously, db, collection, onSnapshot, appId, doc } = window.FB_SDK;
-                    await signInAnonymously(auth);
-                    
-                    onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'members'), s => {
-                        let list = s.docs.map(d => ({ id: d.id, ...d.data() }));
-                        if (list.length === 0) {
-                            const defaultMembers = [
-                                { name: "홍길동", role: "조장", prayer: "", order: 1, showAttendance: false, showAssignment: false },
-                                { name: "김철수", role: "집사", prayer: "", order: 2, showAttendance: false, showAssignment: false },
-                                { name: "이영희", role: "집사", prayer: "", order: 3, showAttendance: false, showAssignment: false },
-                            ];
-                            defaultMembers.forEach(m => {
-                                window.FB_SDK.addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'members'), m);
-                            });
-                        }
-                        setMembers(list.sort((a,b) => (a.order || 99) - (b.order || 99)));
-                    });
+                    try {
+                        const { auth, signInAnonymously, db, collection, onSnapshot, appId, doc } = window.FB_SDK;
+                        await signInAnonymously(auth);
+                        
+                        onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'members'), s => {
+                            let list = s.docs.map(d => ({ id: d.id, ...d.data() }));
+                            if (list.length === 0) {
+                                const defaultMembers = [
+                                    { name: "홍길동", role: "조장", prayer: "", order: 1, showAttendance: false, showAssignment: false },
+                                    { name: "김철수", role: "집사", prayer: "", order: 2, showAttendance: false, showAssignment: false },
+                                    { name: "이영희", role: "집사", prayer: "", order: 3, showAttendance: false, showAssignment: false },
+                                ];
+                                defaultMembers.forEach(m => {
+                                    window.FB_SDK.addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'members'), m);
+                                });
+                            }
+                            setMembers(list.sort((a,b) => (a.order || 99) - (b.order || 99)));
+                        });
 
-                    onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), s => {
-                        if (s.exists()) { setAdminPass(s.data().password); }
-                        else { window.FB_SDK.setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), { password: "00" }); }
-                    });
+                        onSnapshot(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), s => {
+                            if (s.exists()) { setAdminPass(s.data().password); }
+                            else { window.FB_SDK.setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'admin'), { password: "00" }); }
+                        });
 
-                    setReady(true);
+                        setReady(true);
+                    } catch (e) {
+                        console.error("Firebase init error:", e);
+                        notify("데이터 연결 중 오류가 발생했습니다.");
+                    }
                 };
                 if (window.FB_SDK) init();
                 else window.addEventListener('firebase-ready', init);
@@ -886,6 +896,14 @@ const TEMPLATE = `<!DOCTYPE html>
                         showAssignment: draft.showAssignment || false
                     }));
                 }
+                await Promise.all(promises);
+            };
+
+            const handleAddMember = async () => {
+                const { db, collection, addDoc, appId } = window.FB_SDK;
+                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'members'), { name: "", role: "", prayer: "", order: members.length + 1, showAttendance: false, showAssignment: false });
+            };
+
             const handleDeleteMember = (memberId) => {
                 setConfirmDialog({
                     title: "멤버 삭제",
@@ -947,6 +965,29 @@ const TEMPLATE = `<!DOCTYPE html>
                     </div>
 
                     {showGlobalAuth && ReactDOM.createPortal(
+                        <div className="fixed inset-0 z-[999999] bg-white/80 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => {setShowGlobalAuth(false); setGlobalAuthError(''); setGlobalAuthInput('');}}>
+                            <div className="bg-white p-8 rounded-[2rem] w-full max-w-sm shadow-2xl border border-gray-100 text-center" onClick={e=>e.stopPropagation()}>
+                                <h3 className="text-2xl font-black text-gray-800 mb-2">관리자 인증</h3>
+                                <p className="text-sm text-gray-500 font-bold mb-6">보안을 위해 비밀번호가 필요합니다.</p>
+                                <input
+                                    type="password"
+                                    value={globalAuthInput}
+                                    onChange={e=>{setGlobalAuthInput(e.target.value); setGlobalAuthError('');}}
+                                    onKeyDown={e=>{ if(e.key==='Enter') handleGlobalAuthConfirm(); }}
+                                    className={"w-full p-4 bg-[#F3F4F6] border " + (globalAuthError?'border-red-400':'border-transparent') + " rounded-2xl font-black text-center text-xl tracking-[0.2em] mb-2 outline-none focus:border-[#802B22] transition-colors"}
+                                    placeholder="••••••••"
+                                    autoFocus
+                                />
+                                {globalAuthError && <p className="text-red-500 text-sm font-bold mb-2">{globalAuthError}</p>}
+                                <div className="flex gap-3 mt-6">
+                                    <button onClick={()=>{setShowGlobalAuth(false); setGlobalAuthError(''); setGlobalAuthInput('');}} className="flex-1 py-4 text-gray-500 text-lg font-black rounded-2xl active:scale-95 hover:bg-gray-50 transition-colors">취소</button>
+                                    <button onClick={handleGlobalAuthConfirm} className="flex-1 py-4 bg-[#802B22] text-white text-lg font-black rounded-2xl active:scale-95 shadow-md hover:bg-[#6c231c] transition-colors">확인</button>
+                                </div>
+                            </div>
+                        </div>,
+                        document.body
+                    )}
+
                     {confirmDialog && ReactDOM.createPortal(
                         <div className="fixed inset-0 z-[9999999] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setConfirmDialog(null)}>
                             <div className="bg-white p-6 rounded-[1.75rem] w-full max-w-sm shadow-2xl border border-gray-100 text-center" onClick={e=>e.stopPropagation()}>
