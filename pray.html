@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -242,7 +241,7 @@ const TEMPLATE = `<!DOCTYPE html>
         const getTraining = (m, w, t) => (m.training && m.training['w' + w] && m.training['w' + w][t]) || false;
         const isLeaderRole = (role) => /조장|리더|팀장|순장|목자/.test(role || '');
 
-        const PrayerCard = ({ m, onEditClick, forceExpand, onOpenTraining }) => {
+        const PrayerCard = ({ m, onEditClick, forceExpand, onOpenTraining, onNotify }) => {
             const [isExpanded, setIsExpanded] = useState(true);
             const tags = extractTags(m.prayer, m);
             const isTrainingVisible = m.showAttendance || m.showAssignment;
@@ -253,7 +252,7 @@ const TEMPLATE = `<!DOCTYPE html>
                 e.stopPropagation();
                 const text = "[" + m.name + (m.role ? ' ' + m.role : '') + "]\\n" + (m.prayer ? m.prayer : '');
                 if (navigator.clipboard && window.isSecureContext) {
-                    navigator.clipboard.writeText(text).then(() => alert('개별 기도제목이 복사되었습니다.')).catch(() => fallbackCopy(text));
+                    navigator.clipboard.writeText(text).then(() => onNotify('개별 기도제목이 복사되었습니다.')).catch(() => fallbackCopy(text));
                 } else fallbackCopy(text);
             };
 
@@ -262,8 +261,8 @@ const TEMPLATE = `<!DOCTYPE html>
                 textArea.value = text;
                 textArea.style.position = "fixed"; textArea.style.left = "-999999px"; textArea.style.top = "-999999px";
                 document.body.appendChild(textArea); textArea.focus(); textArea.select();
-                try { document.execCommand('copy'); alert('개별 기도제목이 복사되었습니다.'); } 
-                catch (err) { alert('복사에 실패했습니다.'); }
+                try { document.execCommand('copy'); onNotify('개별 기도제목이 복사되었습니다.'); } 
+                catch (err) { onNotify('복사에 실패했습니다.'); }
                 document.body.removeChild(textArea);
             };
 
@@ -343,7 +342,7 @@ const TEMPLATE = `<!DOCTYPE html>
             );
         };
 
-        const PrayerListView = ({ members, onUpdate }) => {
+        const PrayerListView = ({ members, onUpdate, onNotify }) => {
             const activeMembers = useMemo(() => members.filter(m => m.name && m.name.trim() !== ''), [members]);
             
             const [shuffledIds, setShuffledIds] = useState([]);
@@ -393,9 +392,9 @@ const TEMPLATE = `<!DOCTYPE html>
 
                 if (navigator.share) {
                     try { await navigator.share({ text: text }); } 
-                    catch (error) { if (copySuccess) alert('전체 기도제목이 복사되었습니다.'); }
+                    catch (error) { if (copySuccess) onNotify('전체 기도제목이 복사되었습니다.'); }
                 } else {
-                    if (copySuccess) alert('전체 기도제목이 복사되었습니다.\\n(현재 브라우저는 공유하기 기능을 지원하지 않아 복사만 진행되었습니다)');
+                    if (copySuccess) onNotify('전체 기도제목이 복사되었습니다.');
                 }
             };
 
@@ -404,8 +403,8 @@ const TEMPLATE = `<!DOCTYPE html>
                 textArea.value = text; textArea.style.position = "fixed"; textArea.style.left = "-999999px"; textArea.style.top = "-999999px";
                 document.body.appendChild(textArea); textArea.focus(); textArea.select();
                 let success = false;
-                try { document.execCommand('copy'); success = true; if (!silent) alert('전체 기도제목이 복사되었습니다.'); } 
-                catch (err) { if (!silent) alert('복사에 실패했습니다.'); }
+                try { document.execCommand('copy'); success = true; if (!silent) onNotify('전체 기도제목이 복사되었습니다.'); } 
+                catch (err) { if (!silent) onNotify('복사에 실패했습니다.'); }
                 document.body.removeChild(textArea);
                 return success;
             };
@@ -442,7 +441,7 @@ const TEMPLATE = `<!DOCTYPE html>
                         {filteredMembers.length === 0 && <div className="text-center py-12 text-gray-400 font-bold text-base w-full block col-span-full">해당되는 기도제목이 없습니다.</div>}
                         {filteredMembers.map(m => (
                             <div key={m.id} className="break-inside-avoid mb-6 w-full block">
-                                <PrayerCard m={m} onEditClick={openEdit} forceExpand={isAllExpanded} onOpenTraining={setTrainingMember} />
+                                <PrayerCard m={m} onEditClick={openEdit} forceExpand={isAllExpanded} onOpenTraining={setTrainingMember} onNotify={onNotify} />
                             </div>
                         ))}
                     </div>
@@ -631,12 +630,194 @@ const TEMPLATE = `<!DOCTYPE html>
             );
         };
 
+        // 통합 관리자 모달 (누락되었던 AdminModal 컴포넌트 복구)
+        const AdminModal = ({ members, onClose, onGlobalSave, onAddMember, onDeleteMember, onChangeAdminPass, onOpenTrainingTable, onNotify, onRequestConfirm }) => {
+            const [newPwd, setNewPwd] = useState('');
+            const [drafts, setDrafts] = useState({});
+            const [hasChanges, setHasChanges] = useState(false);
+
+            const sortedMembers = useMemo(() => {
+                return [...members].sort((a,b) => (a.order || 99) - (b.order || 99));
+            }, [members]);
+
+            useEffect(() => {
+                const initialDrafts = {};
+                sortedMembers.forEach(m => {
+                    initialDrafts[m.id] = { 
+                        name: m.name || '', 
+                        role: m.role || '', 
+                        showAttendance: m.showAttendance || false,
+                        showAssignment: m.showAssignment || false
+                    };
+                });
+                setDrafts(initialDrafts);
+                setHasChanges(false);
+            }, [sortedMembers]);
+
+            const trainees = sortedMembers.filter(m => !isLeaderRole((drafts[m.id] && drafts[m.id].role) || m.role));
+            const isAllAtt = trainees.length > 0 && trainees.every(m => drafts[m.id] && drafts[m.id].showAttendance);
+            const isAllAss = trainees.length > 0 && trainees.every(m => drafts[m.id] && drafts[m.id].showAssignment);
+
+            const handleToggleGlobalAtt = () => {
+                const newVal = !isAllAtt;
+                setDrafts(prev => {
+                    const next = {};
+                    Object.keys(prev).forEach(id => {
+                        const item = prev[id];
+                        next[id] = !isLeaderRole(item.role) ? { ...item, showAttendance: newVal } : { ...item };
+                    });
+                    return next;
+                });
+                setHasChanges(true);
+            };
+
+            const handleToggleGlobalAss = () => {
+                const newVal = !isAllAss;
+                setDrafts(prev => {
+                    const next = {};
+                    Object.keys(prev).forEach(id => {
+                        const item = prev[id];
+                        next[id] = !isLeaderRole(item.role) ? { ...item, showAssignment: newVal } : { ...item };
+                    });
+                    return next;
+                });
+                setHasChanges(true);
+            };
+
+            const handleChangePwd = () => {
+                if (!newPwd) return;
+                onChangeAdminPass(newPwd); setNewPwd('');
+                onNotify("관리자 비밀번호가 변경되었습니다.");
+            };
+
+            const executeGlobalSave = async (showNotice = true) => {
+                await onGlobalSave(sortedMembers, drafts);
+                setHasChanges(false);
+                if (showNotice) onNotify('업데이트가 저장되었습니다.');
+            };
+
+            const handleBack = () => {
+                if (hasChanges) {
+                    onRequestConfirm({
+                        title: "변경 사항 저장",
+                        message: "저장하지 않은 변경 사항이 있습니다. 저장 후 닫으시겠습니까?",
+                        confirmText: "저장 후 닫기",
+                        cancelText: "저장 안 함",
+                        onConfirm: () => executeGlobalSave(false).then(() => onClose()),
+                        onCancel: () => onClose()
+                    });
+                } else {
+                    onClose();
+                }
+            };
+
+            return ReactDOM.createPortal(
+                <div className="fixed inset-0 z-[150] bg-[#F3F4F6] flex flex-col animate-slide-up">
+                    <header className="bg-white border-b border-gray-100 shrink-0 shadow-sm safe-top">
+                        <div className="p-4 flex items-center justify-between w-full max-w-6xl mx-auto">
+                            <div className="flex items-center gap-3">
+                                <button onClick={handleBack} className="p-2 bg-gray-50 rounded-full text-gray-500 active:scale-95 transition-transform hover:bg-gray-200"><Icon name="chevron-left" className="w-6 h-6" /></button>
+                                <h2 className="text-xl font-black text-gray-800 tracking-tighter">관리자 메뉴</h2>
+                            </div>
+                            <div className="flex gap-2">
+                                <button onClick={async () => { if (hasChanges) await executeGlobalSave(false); onAddMember(); }} className="px-3 md:px-4 py-2 bg-gray-800 text-white text-xs font-black rounded-lg active:scale-95 hover:bg-gray-900">새 멤버 추가</button>
+                                <button onClick={() => executeGlobalSave(true)} className="px-3 md:px-4 py-2 bg-[#802B22] text-white text-sm font-black rounded-lg active:scale-95 shadow-md flex items-center gap-1.5 hover:bg-[#6c231c]"><Icon name="save" className="w-4 h-4"/>업데이트 저장</button>
+                            </div>
+                        </div>
+                    </header>
+
+                    <div className="flex-1 overflow-auto p-4 md:p-6 safe-bottom flex flex-col items-center custom-scrollbar space-y-6">
+                        <div className="w-full max-w-4xl space-y-6">
+                            
+                            <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4 fade-in">
+                                <button onClick={async () => { if (hasChanges) await executeGlobalSave(false); onOpenTrainingTable(); }} className="w-full py-4 bg-orange-50 text-orange-700 font-black rounded-xl border border-orange-200 active:scale-95 transition-colors flex items-center justify-center gap-2 shadow-sm hover:bg-orange-100">
+                                    <Icon name="table" className="w-5 h-5" />
+                                    전체 출석/과제 표 현황 열기
+                                </button>
+                                
+                                <div className="flex justify-between items-center pt-4 border-t border-gray-100">
+                                    <div>
+                                        <h3 className="font-black text-gray-800">전체 출석/과제 공개 (Global)</h3>
+                                        <p className="text-[11px] sm:text-xs text-gray-500 mt-0.5">스위치를 켜면 아래 개인별 설정이 일괄 변경됩니다. (조장 제외)</p>
+                                    </div>
+                                    <div className="flex gap-4">
+                                        <div className="flex flex-col items-center gap-1.5">
+                                            <span className="text-[10px] font-black text-gray-500">출석</span>
+                                            <button onClick={handleToggleGlobalAtt} className={"w-11 h-6 rounded-full transition-colors relative shadow-inner shrink-0 " + (isAllAtt ? 'bg-[#802B22]' : 'bg-gray-300')}>
+                                                <div className={"w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform " + (isAllAtt ? 'translate-x-5' : 'translate-x-0.5')}></div>
+                                            </button>
+                                        </div>
+                                        <div className="flex flex-col items-center gap-1.5">
+                                            <span className="text-[10px] font-black text-gray-500">과제</span>
+                                            <button onClick={handleToggleGlobalAss} className={"w-11 h-6 rounded-full transition-colors relative shadow-inner shrink-0 " + (isAllAss ? 'bg-[#802B22]' : 'bg-gray-300')}>
+                                                <div className={"w-5 h-5 bg-white rounded-full absolute top-0.5 shadow-sm transition-transform " + (isAllAss ? 'translate-x-5' : 'translate-x-0.5')}></div>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <div className="flex justify-between items-center pt-4 border-t border-gray-100">
+                                    <h3 className="font-black text-gray-800 text-sm">비번 변경</h3>
+                                    <div className="flex gap-2">
+                                        <input type="password" value={newPwd} onChange={e=>setNewPwd(e.target.value)} placeholder="새 비밀번호" className="w-32 p-2 bg-gray-50 border border-gray-200 rounded-lg text-sm font-black outline-none focus:border-[#802B22]" />
+                                        <button onClick={handleChangePwd} className="px-3 py-2 bg-gray-800 text-white text-xs font-black rounded-lg active:scale-95">변경</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden fade-in">
+                                <div className="bg-red-50 p-3 text-xs text-red-600 font-bold border-b border-red-100">
+                                    💡 이름, 직분, 개인별 훈련 ON/OFF를 설정하고 반드시 상단 <strong className="text-[#802B22]">[업데이트 저장]</strong>을 눌러주세요.
+                                </div>
+                                <div className="grid grid-cols-12 gap-1 bg-gray-50 text-gray-500 font-black text-[10px] sm:text-xs uppercase tracking-widest p-3 border-b border-gray-200 text-center">
+                                    <div className="col-span-3 text-left pl-1">이름</div>
+                                    <div className="col-span-3 text-left pl-1">직분</div>
+                                    <div className="col-span-2">출석ON</div>
+                                    <div className="col-span-2">과제ON</div>
+                                    <div className="col-span-2">관리</div>
+                                </div>
+                                <div className="divide-y divide-gray-100">
+                                    {sortedMembers.map(m => {
+                                        const draft = drafts[m.id];
+                                        if (!draft) return null;
+                                        return (
+                                            <div key={m.id} className="grid grid-cols-12 gap-1 p-3 items-center hover:bg-gray-50 transition-colors">
+                                                <div className="col-span-3 pr-1">
+                                                    <input className="w-full p-2 bg-white border border-gray-200 rounded-lg text-sm outline-none focus:border-[#802B22] font-bold shadow-sm" value={draft.name} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, name: e.target.value}})); setHasChanges(true);}} placeholder="이름"/>
+                                                </div>
+                                                <div className="col-span-3 pr-1">
+                                                    <input className="w-full p-2 bg-white border border-gray-200 rounded-lg text-sm outline-none focus:border-[#802B22] font-bold shadow-sm" value={draft.role} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, role: e.target.value}})); setHasChanges(true);}} placeholder="직분"/>
+                                                </div>
+                                                <div className="col-span-2 flex justify-center">
+                                                    <input type="checkbox" checked={draft.showAttendance} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, showAttendance: e.target.checked}})); setHasChanges(true);}} className="w-5 h-5 accent-[#802B22] cursor-pointer" />
+                                                </div>
+                                                <div className="col-span-2 flex justify-center">
+                                                    <input type="checkbox" checked={draft.showAssignment} onChange={e=>{setDrafts(p=>({...p, [m.id]:{...draft, showAssignment: e.target.checked}})); setHasChanges(true);}} className="w-5 h-5 accent-[#802B22] cursor-pointer" />
+                                                </div>
+                                                <div className="col-span-2 text-center">
+                                                    <button onClick={() => onDeleteMember(m.id)} className="w-full px-1 py-2 bg-white text-red-600 text-[11px] sm:text-xs font-black rounded-lg active:scale-95 shadow-sm hover:bg-red-50 transition-colors border border-red-200">삭제</button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                    {sortedMembers.length === 0 && <div className="p-8 text-center text-gray-400 font-bold">등록된 멤버가 없습니다.</div>}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            );
+        };
+
         const App = () => {
             const [ready, setReady] = useState(false);
             const [showAdminModal, setShowAdminModal] = useState(false); 
             const [showTrainingAdmin, setShowTrainingAdmin] = useState(false); 
             const [members, setMembers] = useState([]);
             const [adminPass, setAdminPass] = useState("00");
+            const [toastMsg, setToastMsg] = useState('');
+            const [confirmDialog, setConfirmDialog] = useState(null);
 
             const [isGlobalAdmin, setIsGlobalAdmin] = useState(false);
             const [showGlobalAuth, setShowGlobalAuth] = useState(false);
@@ -644,9 +825,9 @@ const TEMPLATE = `<!DOCTYPE html>
             const [globalAuthError, setGlobalAuthError] = useState('');
             const [pendingGlobalAction, setPendingGlobalAction] = useState(null);
 
-            const requestAdmin = (action) => {
-                if (isGlobalAdmin) { action(); }
-                else { setPendingGlobalAction(() => action); setShowGlobalAuth(true); }
+            const notify = (msg) => {
+                setToastMsg(msg);
+                setTimeout(() => setToastMsg(''), 2500);
             };
             const handleGlobalAuthConfirm = () => {
                 if (globalAuthInput === adminPass) {
@@ -705,18 +886,18 @@ const TEMPLATE = `<!DOCTYPE html>
                         showAssignment: draft.showAssignment || false
                     }));
                 }
-                await Promise.all(promises);
-            };
-
-            const handleAddMember = async () => {
-                const { db, collection, addDoc, appId } = window.FB_SDK;
-                await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'members'), { name: "", role: "", prayer: "", order: members.length + 1, showAttendance: false, showAssignment: false });
-            };
-
-            const handleDeleteMember = async (memberId) => {
-                if (!confirm("이 멤버를 완전히 삭제하시겠습니까? (되돌릴 수 없습니다)")) return;
-                const { db, doc, deleteDoc, appId } = window.FB_SDK;
-                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', memberId));
+            const handleDeleteMember = (memberId) => {
+                setConfirmDialog({
+                    title: "멤버 삭제",
+                    message: "이 멤버를 완전히 삭제하시겠습니까? (되돌릴 수 없습니다)",
+                    confirmText: "삭제",
+                    cancelText: "취소",
+                    onConfirm: async () => {
+                        const { db, doc, deleteDoc, appId } = window.FB_SDK;
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'members', memberId));
+                        notify("멤버가 삭제되었습니다.");
+                    }
+                });
             };
 
             const handleChangeAdminPass = async (newPwd) => {
@@ -734,7 +915,7 @@ const TEMPLATE = `<!DOCTYPE html>
                     });
                 } catch (e) {
                     console.error("Training update error:", e);
-                    alert("업데이트 중 오류가 발생했습니다.");
+                    notify("업데이트 중 오류가 발생했습니다.");
                 }
             };
 
@@ -766,32 +947,30 @@ const TEMPLATE = `<!DOCTYPE html>
                     </div>
 
                     {showGlobalAuth && ReactDOM.createPortal(
-                        <div className="fixed inset-0 z-[999999] bg-white/80 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => {setShowGlobalAuth(false); setGlobalAuthError(''); setGlobalAuthInput('');}}>
-                            <div className="bg-white p-8 rounded-[2rem] w-full max-w-sm shadow-2xl border border-gray-100 text-center" onClick={e=>e.stopPropagation()}>
-                                <h3 className="text-2xl font-black text-gray-800 mb-2">관리자 인증</h3>
-                                <p className="text-sm text-gray-500 font-bold mb-6">보안을 위해 비밀번호가 필요합니다.</p>
-                                <input
-                                    type="password"
-                                    value={globalAuthInput}
-                                    onChange={e=>{setGlobalAuthInput(e.target.value); setGlobalAuthError('');}}
-                                    onKeyDown={e=>{ if(e.key==='Enter') handleGlobalAuthConfirm(); }}
-                                    className={"w-full p-4 bg-[#F3F4F6] border " + (globalAuthError?'border-red-400':'border-transparent') + " rounded-2xl font-black text-center text-xl tracking-[0.2em] mb-2 outline-none focus:border-[#802B22] transition-colors"}
-                                    placeholder="••••••••"
-                                    autoFocus
-                                />
-                                {globalAuthError && <p className="text-red-500 text-sm font-bold mb-2">{globalAuthError}</p>}
-                                <div className="flex gap-3 mt-6">
-                                    <button onClick={()=>{setShowGlobalAuth(false); setGlobalAuthError(''); setGlobalAuthInput('');}} className="flex-1 py-4 text-gray-500 text-lg font-black rounded-2xl active:scale-95 hover:bg-gray-50 transition-colors">취소</button>
-                                    <button onClick={handleGlobalAuthConfirm} className="flex-1 py-4 bg-[#802B22] text-white text-lg font-black rounded-2xl active:scale-95 shadow-md hover:bg-[#6c231c] transition-colors">확인</button>
+                    {confirmDialog && ReactDOM.createPortal(
+                        <div className="fixed inset-0 z-[9999999] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setConfirmDialog(null)}>
+                            <div className="bg-white p-6 rounded-[1.75rem] w-full max-w-sm shadow-2xl border border-gray-100 text-center" onClick={e=>e.stopPropagation()}>
+                                <h3 className="text-lg font-black text-gray-800 mb-2">{confirmDialog.title}</h3>
+                                <p className="text-sm text-gray-500 font-bold mb-6">{confirmDialog.message}</p>
+                                <div className="flex gap-3">
+                                    <button onClick={() => { const cb = confirmDialog.onCancel; setConfirmDialog(null); if (cb) cb(); }} className="flex-1 py-3 bg-gray-100 text-gray-600 text-sm font-black rounded-xl active:scale-95 hover:bg-gray-200 transition-colors">{confirmDialog.cancelText || '취소'}</button>
+                                    <button onClick={() => { const cb = confirmDialog.onConfirm; setConfirmDialog(null); if (cb) cb(); }} className="flex-1 py-3 bg-[#802B22] text-white text-sm font-black rounded-xl active:scale-95 shadow-md hover:bg-[#6c231c] transition-colors">{confirmDialog.confirmText || '확인'}</button>
                                 </div>
                             </div>
                         </div>,
                         document.body
                     )}
 
+                    {toastMsg && ReactDOM.createPortal(
+                        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[9999999] bg-gray-900/90 text-white text-xs sm:text-sm font-bold px-5 py-3 rounded-full shadow-xl animate-slide-up">
+                            {toastMsg}
+                        </div>,
+                        document.body
+                    )}
+
                     <div className="main-content flex-1 w-full flex justify-center pt-[74px] md:pt-[80px] pb-10 bg-[#F3F4F6]">
                         <div className="w-full max-w-6xl p-4 md:p-6">
-                            <PrayerListView members={members} onUpdate={handleUpdatePrayer} />
+                            <PrayerListView members={members} onUpdate={handleUpdatePrayer} onNotify={notify} />
                             
                             {showAdminModal && (
                                 <AdminModal 
@@ -802,6 +981,8 @@ const TEMPLATE = `<!DOCTYPE html>
                                     onDeleteMember={handleDeleteMember} 
                                     onChangeAdminPass={handleChangeAdminPass} 
                                     onOpenTrainingTable={() => setShowTrainingAdmin(true)}
+                                    onNotify={notify}
+                                    onRequestConfirm={setConfirmDialog}
                                 />
                             )}
 
